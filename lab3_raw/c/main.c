@@ -107,7 +107,12 @@ static void MX_TIM6_Init(void);
 struct datalog {
 	float w1, w2;
 	float u1, u2;
+	float i1, i2;
 } data;
+
+// Integral Gain init
+float I1 = 0.0f;
+float I2 = 0.0f;
 
 float speedMotor1(){
 	uint32_t TIM3_CurrentCount ;
@@ -256,10 +261,9 @@ float motorControl2(float* voltage, int8_t mode){
 	return (float)duty*DUTY2V;
 }
 
-float PIMotor1(float error){
+float PIMotor1(float error, int8_t anti_windup){
 	float kp1 = 3.2003f;
 	float ki1 = 28.2849f;
-	static float I1 = 0.0f;
 
 	// ES 1
 	float P1 = kp1 * error;
@@ -267,44 +271,45 @@ float PIMotor1(float error){
 	float piVoltage1 = P1 + I1;
 
 	//Es3 Anti wind up
-	float sat_error = 0;
-	float k_awd1 = 0.3364f;
+	if(anti_windup){
+		float sat_error = 0;
+		float k_awd1 = 0.3364f;
 
-	if(piVoltage1 >= VSAT){
-		sat_error = piVoltage1 - VSAT;
-	}else if(piVoltage1 <= -VSAT ){
-		sat_error = piVoltage1  + VSAT;
+		if(piVoltage1 >= VSAT){
+			sat_error = piVoltage1 - VSAT;
+		}else if(piVoltage1 <= -VSAT ){
+			sat_error = piVoltage1  + VSAT;
+		}
+
+		error = error - k_awd1 * sat_error;
 	}
-
-	error = error - k_awd1 * sat_error;
-
 	I1 = I1 + ki1 * error * TS;
 
 	return piVoltage1;
 }
 
-float PIMotor2(float error){
+float PIMotor2(float error, int8_t anti_windup){
 	float kp2 = 3.4152f;
 	float ki2 = 27.6685f;
-	static float I2 = 0.0f;
 
 	// ES 1
 	float P2 = kp2 * error;
-	//I1 = I1 + ki1 * error * TS;
+	//I2 = I2 + ki2 * error * TS;
 	float piVoltage2 = P2 + I2;
 
 	//Es3 Anti wind up
-	float sat_error = 0;
-	float k_awd2 = 0.3513f;
+	if(anti_windup){
+		float sat_error = 0;
+		float k_awd2 = 0.3513f;
 
-	if(piVoltage2 >= VSAT){
-		sat_error = piVoltage2 - VSAT;
-	}else if(piVoltage2 <= -VSAT ){
-		sat_error = piVoltage2  + VSAT;
+		if(piVoltage2 >= VSAT){
+			sat_error = piVoltage2 - VSAT;
+		}else if(piVoltage2 <= -VSAT ){
+			sat_error = piVoltage2  + VSAT;
+		}
+
+		error = error - k_awd2 * sat_error;
 	}
-
-	error = error - k_awd2 * sat_error;
-
 	I2 = I2 + ki2 * error * TS;
 
 	return piVoltage2;
@@ -321,10 +326,13 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 	float PI1_voltage =  0.0f;
 	float PI2_voltage =  0.0f;
 
-	float ref_velocity = 15.0f;
+	float ref_velocity = 12.0f;
 
 	//mode = 0: forwardBrake, mode = 1: forwardCoast
-	int8_t mode = 1;
+	int8_t mode = 0;
+
+	//mode = 0: anti_windup disabled, mode = 1: anti_windup enable
+	int8_t anti_windup = 1;
 
 	/* Speed ctrl routine */
 	if(htim->Instance == TIM6)
@@ -339,10 +347,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 			data.u1 = 0.0f;
 			data.u2 = 0.0f;
 		}else{
-			PI1_voltage = PIMotor1(ref_velocity - data.w1);
-			PI2_voltage = PIMotor2(ref_velocity - data.w2);
+			PI1_voltage = PIMotor1(ref_velocity - data.w1, anti_windup);
+			PI2_voltage = PIMotor2(ref_velocity - data.w2, anti_windup);
 			data.u1 = PI1_voltage;
 			data.u2 = PI2_voltage;
+			data.i1 = I1;
+			data.i2 = I2;
 		}
 
 		float clamped_voltage1 = motorControl1(&data.u1, mode);
