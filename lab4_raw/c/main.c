@@ -323,10 +323,19 @@ float PIMotor2(float error, int8_t anti_windup){
 }
 
 //return 1 if too left, return 255 if to right, return 0 otherwise
-uint8_t check_strong_deviation(){
-	if(lineSensor & 1) return 1;
-	else if(lineSensor & 128) return 255;
-	else return 0;
+uint8_t check_strong_deviation(void) {
+    // Caso limite sinistro: SOLO il sensore 0 è attivo (nessun altro sensore vede nero)
+    if (lineSensor == 0b00000001) { // oppure lineSensor == 1
+        return 1;
+    }
+    // Caso limite destro: SOLO il sensore 7 è attivo (nessun altro sensore vede nero)
+    else if (lineSensor == 0b10000000) { // oppure lineSensor == 128
+        return 255;
+    }
+    // In tutti gli altri casi (linea più interna, tutto nero, tutto bianco)
+    else {
+        return 0;
+    }
 }
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
