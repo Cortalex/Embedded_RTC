@@ -324,57 +324,65 @@ float PIMotor2(float error, int8_t anti_windup){
 
 //return 1 if too left, return 255 if to right, return 0 otherwise
 uint8_t check_strong_deviation(void) {
-    // Left Limit, only sensor 1 is active (no other sensor sees black)
-    if (lineSensor == 0b00000001) { // oppure lineSensor == 1
+    if (lineSensor & 0b00000011) {        // too left sensors 0 or 1 active
         return 1;
-    }
-    // Right Limit, only sensor 7 is active (no other sensor sees black)
-    else if (lineSensor == 0b10000000) { // oppure lineSensor == 128
+    } else if (lineSensor & 0b11000000) { // too right sensors 6 or 7 active
         return 255;
     }
-    // Other cases, no strong deviation detected
-    else {
-        return 0;
-    }
+    return 0;
 }
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-
 	static int kLed = 0;
-	//float voltage = 3.84f;
 
-	float PI1_voltage =  0.0f;
-	float PI2_voltage =  0.0f;
+	float PI1_voltage = 0.0f;
+	float PI2_voltage = 0.0f;
 
-	float ref_velocity = 0.0f;
+	float base_vel = 0.0f; 
+  // to fix yaw
+	float delta_vel = base_vel / 2.0f;
 
-	//mode = 0: forwardBrake, mode = 1: forwardCoast
+  // velocity reference for right and left wheels
+	float ref_velocity_wr = base_vel;
+	float ref_velocity_wl = base_vel;
+
+  //mode = 0: forwardBrake, mode = 1: forwardCoast
 	int8_t mode = 0;
 
-	//mode = 0: anti_windup disabled, mode = 1: anti_windup enable
+  //mode = 0: anti_windup disabled, mode = 1: anti_windup enable
 	int8_t anti_windup = 1;
 
 	/* Speed ctrl routine */
-	if(htim->Instance == TIM6)
+	if (htim->Instance == TIM6)
 	{
-     	/*	Prepare data packet */
 		data.w1 = speedMotor1();
 		data.w2 = speedMotor2();
+		uint8_t dev = check_strong_deviation();
 
-
-		// Initializations
-		if(!logger.tx_enable){
+		if (!logger.tx_enable) {
 			data.u1 = 0.0f;
 			data.u2 = 0.0f;
-		}else{
-			PI1_voltage = PIMotor1(ref_velocity - data.w1, anti_windup);
-			PI2_voltage = PIMotor2(ref_velocity - data.w2, anti_windup);
+		} else {
+
+      // check which wheel is which
+			if (dev == 1) {
+				// line in the left, turn left brake left wheel, speed up right wheel
+				ref_velocity_wr = base_vel + delta_vel;
+				ref_velocity_wl = base_vel - delta_vel;
+			} else if (dev == 255) {
+				// line in the right, turn right brake right wheel, speed up left wheel
+				ref_velocity_wr = base_vel - delta_vel;
+				ref_velocity_wl = base_vel + delta_vel;
+			}
+
+			PI1_voltage = PIMotor1(ref_velocity_wr - data.w1, anti_windup);
+			PI2_voltage = PIMotor2(ref_velocity_wl - data.w2, anti_windup);
 			data.u1 = PI1_voltage;
 			data.u2 = PI2_voltage;
 			data.i1 = I1;
 			data.i2 = I2;
-			data.line = check_strong_deviation();
+			data.line = dev;
 		}
 
 		float clamped_voltage1 = motorControl1(&data.u1, mode);
@@ -386,7 +394,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 		ertc_dlog_send(&logger, &data, sizeof(data));
 
 		// Indicate that the program is running
-		if(++kLed >= 10)
+		if (++kLed >= 10)
 		{
 			kLed = 0;
 			HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
