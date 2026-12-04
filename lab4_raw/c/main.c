@@ -41,12 +41,12 @@
 //#define	HAL_TIMEOUT		1
 #define TS	0.01
 
-#define VBATT	12.0
+#define VBATT	7.4f
 #define V2DUTY	((float)(TIM8_ARR_VALUE+1)/VBATT)
 #define DUTY2V	((float)VBATT/(TIM8_ARR_VALUE+1))
 
 #define RPM2RADS	2*M_PI/60
-#define VSAT 	6.0f
+#define VSAT 	3.7f
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -434,7 +434,6 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-  Init_SX1509();
   /* USER CODE END Init */
 
   /* Configure the system clock */
@@ -473,6 +472,9 @@ int main(void)
 
   HAL_Delay(1000);
 
+  Init_SX1509();
+
+  
   /* Start encoders timers */
   HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);
   HAL_TIM_Encoder_Start(&htim4, TIM_CHANNEL_ALL);
