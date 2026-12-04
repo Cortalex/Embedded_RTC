@@ -323,13 +323,21 @@ float PIMotor2(float error, int8_t anti_windup){
 }
 
 //return 1 if too left, return 255 if to right, return 0 otherwise
-uint8_t check_strong_deviation(void) {
-    if (lineSensor & 0b00000011) {        // too left sensors 0 or 1 active
-        return 1;
-    } else if (lineSensor & 0b11000000) { // too right sensors 6 or 7 active
-        return 255;
+uint8_t check_strong_deviation() {
+
+    if ((lineSensor & 0b00000011) != 0 && (lineSensor & 0b11111100) == 0) {
+        return 1;   // Troppo a sinistra (sensori 0 e/o 1)
     }
-    return 0;
+
+    else if ((lineSensor & 0b11000000) != 0 && (lineSensor & 0b00111111) == 0) {
+        return 255; // Troppo a destra (sensori 6 e/o 7)
+    }
+    else if (lineSensor == 0b00000000) {
+        return 128; // Linea persa (nessun sensore attivo)
+    }
+    else {
+        return 24;  // Linea centrata o deviazione lieve
+    }
 }
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
@@ -339,7 +347,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 	float PI1_voltage = 0.0f;
 	float PI2_voltage = 0.0f;
 
-	float base_vel = 0.0f; 
+	float base_vel = 2.0f;
   // to fix yaw
 	float delta_vel = base_vel / 2.0f;
 
@@ -374,6 +382,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 				// line in the right, turn right brake right wheel, speed up left wheel
 				ref_velocity_wr = base_vel - delta_vel;
 				ref_velocity_wl = base_vel + delta_vel;
+			} else if (dev == 24){
+				ref_velocity_wr = base_vel;
+				ref_velocity_wl = base_vel;
+			} else {
+				ref_velocity_wr = 0.0f;
+				ref_velocity_wl = 0.0f;
 			}
 
 			PI1_voltage = PIMotor1(ref_velocity_wr - data.w1, anti_windup);
@@ -451,7 +465,7 @@ int main(void)
   MX_TIM6_Init();
   /* USER CODE BEGIN 2 */
 
-  logger.uart_handle = huart3; // for serial
+  logger.uart_handle = huart5; // for serial
   //logger.uart_handle = huart2; // for wifi
 
   /* Reset LCD */
