@@ -47,6 +47,13 @@
 
 #define RPM2RADS	2*M_PI/60
 #define VSAT 	3.7f
+
+#define WHEEL_DISTANCE 0.165f
+#define WHEEL_RADIUS   0.034f
+#define SENSOR_HEIGHT  0.085f
+#define SENSOR_PITCH   0.008f
+#define NUM_SENSORS    8
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -322,22 +329,60 @@ float PIMotor2(float error, int8_t anti_windup){
 	return piVoltage2;
 }
 
-//return 1 if too left, return 255 if to right, return 0 otherwise
+//return 1 if too left, return 255 if to right, return 128 if no line detected, return 24 if line centered
 uint8_t check_strong_deviation() {
 
     if ((lineSensor & 0b00000011) != 0 && (lineSensor & 0b11111100) == 0) {
-        return 1;   // Troppo a sinistra (sensori 0 e/o 1)
+        return 1;   // too left (sensors 0 and/or 1)
     }
 
     else if ((lineSensor & 0b11000000) != 0 && (lineSensor & 0b00111111) == 0) {
-        return 255; // Troppo a destra (sensori 6 e/o 7)
+        return 255; // too right (sensors 6 and/or 7)
     }
     else if (lineSensor == 0b00000000) {
-        return 128; // Linea persa (nessun sensore attivo)
+        return 128; // No lines detected
     }
     else {
-        return 24;  // Linea centrata o deviazione lieve
+        return 24;  // Line centered
     }
+}
+
+static float compute_yaw_rate(void) {
+  float v_right = WHEEL_RADIUS * speedMotor1();
+  float v_left  = WHEEL_RADIUS * speedMotor2();
+
+  float num = 0.0f;
+  float den = 0.0f;
+
+  for (int i = 0; i < NUM_SENSORS; i++) {
+    if ((lineSensor >> i) & 0x01) {
+      num += (3.5f - i) * SENSOR_PITCH;
+      den += 1.0f;
+    }
+  }
+
+  float e_sl = 0.0f;
+  if (den != 0.0f) {
+    e_sl = num / den;
+  }
+
+  float yaw_error = e_sl / SENSOR_HEIGHT;
+
+  return (v_right - v_left) / WHEEL_DISTANCE;
+}
+
+float yaw_controller_right(float base_ang_vel) {
+  float ref_velocity = WHEEL_RADIUS * base_ang_vel;
+  float yaw_rate     = compute_yaw_rate();
+
+  return (ref_velocity + (yaw_rate * WHEEL_DISTANCE) / 2.0f) / WHEEL_RADIUS;
+}
+
+float yaw_controller_left(float base_ang_vel) {
+  float ref_velocity = WHEEL_RADIUS * base_ang_vel;
+  float yaw_rate     = compute_yaw_rate();
+
+  return (ref_velocity - (yaw_rate * WHEEL_DISTANCE) / 2.0f) / WHEEL_RADIUS;
 }
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
@@ -371,6 +416,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 		if (!logger.tx_enable) {
 			data.u1 = 0.0f;
 			data.u2 = 0.0f;
+      data.i1 = I1;
+      data.i2 = I2;
 		} else {
 
       // check which wheel is which
@@ -389,6 +436,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 				ref_velocity_wr = 0.0f;
 				ref_velocity_wl = 0.0f;
 			}
+
+      /*
+      ref_velocity_wr = yaw_controller_right(base_vel);
+      ref_velocity_wl = yaw_controller_left(base_vel);
+      */
+
 
 			PI1_voltage = PIMotor1(ref_velocity_wr - data.w1, anti_windup);
 			PI2_voltage = PIMotor2(ref_velocity_wl - data.w2, anti_windup);
