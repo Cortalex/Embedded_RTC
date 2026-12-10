@@ -368,7 +368,13 @@ static float compute_yaw_rate(void) {
 
   float yaw_error = e_sl / SENSOR_HEIGHT;
 
-  return (v_right - v_left) / WHEEL_DISTANCE;
+  float c_psi = 7.0f; //needs to be tuned   
+  /*We cannot use the forward kinematics ((Vr-Vl)/D) because it mesure the current 
+  robot rotation from the wheel speeds rather than correcting our path. Instead, we compute
+  the desired yaw rate from the line sensor error (c_psi * yaw_error) and then use 
+  inverse kinematics to calculate the required wheel speed setpoints. */
+	
+  return c_psi * yaw_error;
 }
 
 float yaw_controller_right(float base_ang_vel) {
