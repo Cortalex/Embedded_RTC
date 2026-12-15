@@ -379,13 +379,13 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         else{
             e_sl = num / den;
             //Velocità adattiva: in prossimità di una curva, dove l'errore inizia a salire la velocità diminuisce, in rettilineo dove l'errore è circa 0 la velocità è massima
-            //v_ref = V_max - K_v * fabs(e_sl);
-            //if (v_ref< V_min) v_ref = V_min;
+            //v_ref = V_max - K_v * fabs(e_sl)
             v_ref = V_ref - K_v *fabs(e_sl);
+												if (v_ref< V_min) v_ref = V_min;
         }
 
         float yaw_error = e_sl / SENSOR_HEIGHT;
-        float c_psi = 6.0f; //needs to be tuned
+        float c_psi = 7.0f; //needs to be tuned
         float yaw_rate_ref = c_psi * yaw_error;
 
         float Vr = v_ref + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
