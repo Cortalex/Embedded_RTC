@@ -31,3 +31,13 @@ Abbiamo implementato il closed feedback loop (uno per motore) con un controllore
 Abbiamo implementato la forward/coast e tramite il valore di una variabile scegliamo in modo rapido se usare la forward/brake o la forward/coast. Con la forward/coast abbiamo notato che la ruota più lenta riesce a girare un po più velocemente (ed ha senso perchè in coast non freniamo e quindi la velocità angolare cala lentamente). Abbiamo provato varie reference speed e abbiamo salvato i file .mat
 ## Esercizio 3
 Abbiamo implementato nel closed feedback loop il blocco "Anti Wind-Up" per bloccare l'accumulo nell'integratore quando il segnale satura (ovviamente uno per motore).
+
+# Lab 4
+## Step 0
+Abbiamo inserito il codice per far funzionare il linesensor nella callback di TIM6. Abbiamo modificato il valore di PF2 nel file .ioc
+Abbiamo cambiato da serial a wifi e da alimentazione "fissa" alla batteria (7.4 V dichiarati).
+## Esercizio 1
+Abbiamo provato "check strong deviation" ma con pessimi risultati, probabilmente per colpa delle ombre che creavano "rumore". Il robot andava fuori strada anche nei rettilinei.
+## Esercizio 2
+Abbiamo calcolato e<sub>sl</sub> . Abbiamo scelto una velocità di riferimento (per il centro di massa del robot) e fatto in modo che diminuisca in modo proporzionale (tramite un guadagno negativo) al valore di e<sub>sl</sub>, in questo modo rallentiamo in curva.
+Calcoliamo l'errore di sterzata e tramite il controllore proporzionale C calcoliamo quanto velocemente dobbiamo sterzare. Con questo valore calcoliamo per ogni ruota la velocità angolare di riferimento. Sottraiamo questi 2 valori per la velocità angolare reale delle 2 ruote e poi facciamo come prima (quindi li passiamo per il controllore PI e poi li mandiamo ai 2 motori)
