@@ -41,22 +41,23 @@
 //#define	HAL_TIMEOUT		1
 #define TS	0.01
 
-#define VBATT	12.0f
+#define VBATT	  7.4f
 #define V2DUTY	((float)(TIM8_ARR_VALUE+1)/VBATT)
 #define DUTY2V	((float)VBATT/(TIM8_ARR_VALUE+1))
 
 #define RPM2RADS	2*M_PI/60
-#define VSAT 	    6.0f
+#define VSAT 	    3.7f
 
 #define WHEEL_DISTANCE 0.165f
 #define WHEEL_RADIUS   0.034f
 #define SENSOR_HEIGHT  0.085f
 #define SENSOR_PITCH   0.008f
 #define NUM_SENSORS    8
-#define V_ref 		   0.34f // Reference velocity
-#define V_max          0.15f //Velocità lineare massima circa 4.5 rad/s
-#define V_min          0.03f //Velocità lineare minima, leggermente superiore allo 0, con errore massimo, 0.028m, la decelazione è di 0,126, con V_max=0.15 si ha v di 0.024, minore della minima
+#define V_max 		     0.34f // Reference velocity
+#define V_min          0.05f //Velocità lineare minima, leggermente superiore allo 0, con errore massimo, 0.028m, la decelazione è di 0,126, con V_max=0.15 si ha v di 0.024, minore della minima
 #define K_v            4.5f //Guadagno di decelerazione: da aumentare se il bot arriva troppo veloce alle curve
+#define DEADBAND       0.003f //Tolleranza errore in rettilineo (3mm) [Aumentare se c'è troppa oscillazione di velocità in curva, diminure se il robot esce dalla curva]
+#define ALPHA          0.15f
 
 /* USER CODE END PD */
 
@@ -372,20 +373,27 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         }
 
         float e_sl = 0.0f;
-        if (den == 0.0f) {
+        if (den == 0.0f) { 
            v_ref = 0.0f;
            e_sl=0.0f;
         }
+        /*
+        Si può applicare un low-pass filter all'errore in modo tale da diminuire le oscillazioni di velocità in curva
+        e_sl_filt = ALPHA * e_sl + (1-ALPHA)* e_sl_filt
+        perciò bisogna dichiarare e_sl_filt static
+        */
         else{
             e_sl = num / den;
-            //Velocità adattiva: in prossimità di una curva, dove l'errore inizia a salire la velocità diminuisce, in rettilineo dove l'errore è circa 0 la velocità è massima
-            //v_ref = V_max - K_v * fabs(e_sl)
-            v_ref = V_ref - K_v *fabs(e_sl);
-												if (v_ref< V_min) v_ref = V_min;
+            if(e_sl < DEADBAND)
+              v_ref = V_max 
+            else{ 
+              v_ref = V_max - K_v *fabs(e_sl);
+							  if (v_ref< V_min) v_ref = V_min;
+            }  
         }
 
         float yaw_error = e_sl / SENSOR_HEIGHT;
-        float c_psi = 7.0f; //needs to be tuned
+        float c_psi = 8.5f; //needs to be tuned
         float yaw_rate_ref = c_psi * yaw_error;
 
         float Vr = v_ref + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
