@@ -385,7 +385,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         else{
             e_sl = num / den;
             if(e_sl < DEADBAND)
-              v_ref = V_max 
+              v_ref = V_max;
             else{ 
               v_ref = V_max - K_v *fabs(e_sl);
 							  if (v_ref< V_min) v_ref = V_min;
