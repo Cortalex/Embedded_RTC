@@ -36,8 +36,13 @@ Abbiamo implementato nel closed feedback loop il blocco "Anti Wind-Up" per blocc
 ## Step 0
 Abbiamo inserito il codice per far funzionare il linesensor nella callback di TIM6. Abbiamo modificato il valore di PF2 nel file .ioc
 Abbiamo cambiato da serial a wifi e da alimentazione "fissa" alla batteria (7.4 V dichiarati).
+Abbiamo cercato di far partire il robot sempre dallo stesso punto del circuito e sempre nello stesso verso.
 ## Esercizio 1
 Abbiamo provato "check strong deviation" ma con pessimi risultati, probabilmente per colpa delle ombre che creavano "rumore". Il robot andava fuori strada anche nei rettilinei.
 ## Esercizio 2
-Abbiamo calcolato e<sub>sl</sub> . Abbiamo scelto una velocità di riferimento (per il centro di massa del robot) e fatto in modo che diminuisca in modo proporzionale (tramite un guadagno negativo) al valore di e<sub>sl</sub>, in questo modo rallentiamo in curva.
+### Step 1
+Abbiamo calcolato e<sub>sl</sub> .
+### Step 2
+Abbiamo scelto una velocità di riferimento per il centro di massa del robot (v_max) e fatto in modo che diminuisca in modo proporzionale (tramite un guadagno negativo k_v) al valore di e<sub>sl</sub>, in questo modo rallentiamo in curva. Abbiamo una v_min che ci impedisce di inchiodare.
+### Step 3
 Calcoliamo l'errore di sterzata e tramite il controllore proporzionale C calcoliamo quanto velocemente dobbiamo sterzare. Con questo valore calcoliamo per ogni ruota la velocità angolare di riferimento. Sottraiamo questi 2 valori per la velocità angolare reale delle 2 ruote e poi facciamo come prima (quindi li passiamo per il controllore PI e poi li mandiamo ai 2 motori)
