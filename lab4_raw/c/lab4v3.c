@@ -53,11 +53,12 @@
 #define SENSOR_HEIGHT  0.085f
 #define SENSOR_PITCH   0.008f
 #define NUM_SENSORS    8
-#define V_max 		   0.45f // Reference velocity
+#define V_max 		     0.45f // Reference velocity
 #define V_min          0.15f //Velocità lineare minima, leggermente superiore allo 0, con errore massimo, 0.028m, la decelazione è di 0,126, con V_max=0.15 si ha v di 0.024, minore della minima
 #define K_v            7.5f //Guadagno di decelerazione: da aumentare se il bot arriva troppo veloce alle curve
 #define DEADBAND       0.005f //Tolleranza errore in rettilineo (3mm) [Aumentare se c'è troppa oscillazione di velocità in curva, diminure se il robot esce dalla curva]
 #define ALPHA          0.15f
+#define MAX_DECEL_STEP 0.012f
 
 /* USER CODE END PD */
 
@@ -366,6 +367,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         float num = 0.0f;
         float den = 0.0f;
         float v_ref = 0.0f;
+        float de_sl = 0.0f;
 
         for (int i = 0; i < NUM_SENSORS; i++) {
             if ((lineSensor >> i) & 0x01) {
@@ -374,35 +376,60 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             }
         }
 
-        static float v_ref_filt = 0.0f;
+        static float e_sl = 0.0f;
+        static float e_sl_prev = 0.0f;
 
-        float e_sl = 0.0f;
+
         if (den == 0.0f) {
            v_ref = 0.0f;
            e_sl=0.0f;
+           e_sl_prev = 0.0f;
         }
-        /*
-        Si può applicare un low-pass filter all'errore in modo tale da diminuire le oscillazioni di velocità in curva
-        e_sl_filt = ALPHA * e_sl + (1-ALPHA)* e_sl_filt
-        perciò bisogna dichiarare e_sl_filt static
-        */
         else{
-            e_sl = num / den;
-            if(fabsf(e_sl) < DEADBAND)
-              v_ref = V_max;
-            else{
-              v_ref = V_max - K_v * fabsf(e_sl);
-              if (v_ref < V_min) v_ref = V_min;
+            //Error filter
+            float e_sl_raw = num / den;
+            e_sl = ALPHA * e_sl_raw + (1-ALPHA_e) * e_sl;
+            float abs_err = fabsf(e_sl);
+            
+            if(abs_err <= DEADBAND){
+                v_ref = V_max;
             }
-            v_ref_filt = ALPHA * v_ref + (1-ALPHA) * v_ref_filt;
+            else{
+            float active_err = abs_err - DEADBAND;
+            v_ref = V_max - K_v * active_err;
+            }
+            if(v_ref < V_min){
+                v_ref = V_min;
+            }
+
+
+            //Derivativo
+            de_sl = (e_sl - e_sl_prev)/ TS;
+            e_sl_prev = e_sl;
+
+            /*
+            static float v_ref_lim = V_max;
+            if(v_ref >= v_ref_lim){
+              v_ref_lim = v_ref;
+            }
+            else{ //si pone un limite alla decelazione in modo tale da non inchiodare
+              v_ref_lim = v_ref_lim - MAX_DECEL_STEP;
+              if(v_ref_lim < v_ref){
+                v_ref_lim = v_ref;
+              }
+            }
+            //si deve anche cambiare v_ref in Vr e Vl
+            */
         }
 
         float yaw_error = e_sl / SENSOR_HEIGHT;
-        float c_psi = 8.5f; //needs to be tuned
-        float yaw_rate_ref = c_psi * yaw_error;
+        float dyaw_error = de_sl/ SENSOR_HEIGHT; 
+        float c_psi = 8.5f; 
+        float c_psi_d = 0.15f
+        float yaw_rate_ref = (c_psi * yaw_error) + (c_psi_d * dyaw_error);
 
-        float Vr = v_ref_filt + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
-        float Vl = v_ref_filt - (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
+        float Vr = v_ref + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
+        float Vl = v_ref - (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
 
         ref_velocity_wr = Vr/WHEEL_RADIUS;
         ref_velocity_wl = Vl/WHEEL_RADIUS;
