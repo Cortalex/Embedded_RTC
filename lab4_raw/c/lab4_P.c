@@ -54,7 +54,7 @@
 #define SENSOR_PITCH   0.008f
 #define NUM_SENSORS    8
 #define V_max 		   0.45f // Reference velocity
-#define V_min          0.15f //Velocità lineare minima, leggermente superiore allo 0, con errore massimo, 0.028m, la decelazione è di 0,126, con V_max=0.15 si ha v di 0.024, minore della minima
+#define V_min          0.225f //Velocità lineare minima, leggermente superiore allo 0, con errore massimo, 0.028m, la decelazione è di 0,126, con V_max=0.15 si ha v di 0.024, minore della minima
 #define K_v            7.5f //Guadagno di decelerazione: da aumentare se il bot arriva troppo veloce alle curve
 #define DEADBAND       0.005f //Tolleranza errore in rettilineo (3mm) [Aumentare se c'è troppa oscillazione di velocità in curva, diminure se il robot esce dalla curva]
 #define ALPHA          0.15f
@@ -124,7 +124,7 @@ struct datalog {
 	float w1, w2;
 	float u1, u2;
 	//float i1, i2;
-	float e_sl;
+	float den;
 	float yaw_error;
 	float ref_velocity_wr, ref_velocity_wl;
 } data;
@@ -399,7 +399,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         }
 
         float yaw_error = e_sl / SENSOR_HEIGHT;
-        float c_psi = 9.5f; //needs to be tuned
+        float c_psi = 8.5f; //needs to be tuned
         float yaw_rate_ref = c_psi * yaw_error;
 
         float Vr = v_ref_filt + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
@@ -421,7 +421,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 			data.u2 = PI2_voltage;
 			//data.i1 = I1;
 			//data.i2 = I2;
-            data.e_sl = e_sl;
+            data.den = den;
             data.yaw_error = yaw_error;
             data.ref_velocity_wr = ref_velocity_wr;
             data.ref_velocity_wl = ref_velocity_wl;
