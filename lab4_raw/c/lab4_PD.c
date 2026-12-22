@@ -376,20 +376,25 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             }
         }
 
-        static float e_sl = 0.0f;
+        float e_sl = 0.0f;
+        float yaw_error = 0.0f;
+        float dyaw_error = 0.0f;
+
         static float e_sl_prev = 0.0f;
         static float v_ref_lim = 0.0f;
+        static float dyaw_filt = 0.0f;
 
         if (den == 0.0f) {
            v_ref = 0.0f;
            e_sl=0.0f;
            e_sl_prev = 0.0f;
            v_ref_lim = 0.0f;
+           dyaw_filt = 0.0f;
         }
         else{
             //Error filter
-            float e_sl_raw = num / den;
-            e_sl = ALPHA * e_sl_raw + (1-ALPHA) * e_sl;
+            e_sl = num / den;
+            // e_sl = ALPHA * e_sl_raw + (1-ALPHA) * e_sl;
             float abs_err = fabsf(e_sl);
 
             if(abs_err <= DEADBAND){
@@ -403,12 +408,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 v_ref = V_min;
             }
 
-            v_ref_lim = V_max;
-
-            //Derivativo
-            de_sl = (e_sl - e_sl_prev)/ TS;
-            e_sl_prev = e_sl;
-
+            //v_ref_lim = V_max;
 
 
             if(v_ref >= v_ref_lim){
@@ -420,14 +420,19 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 v_ref_lim = v_ref;
               }
             }
+
+            yaw_error = e_sl / SENSOR_HEIGHT;
+            de_sl = (e_sl - e_sl_prev) / TS;
+            e_sl_prev = e_sl;
+            dyaw_error = de_sl / SENSOR_HEIGHT;
+            dyaw_filt = 0.25f * dyaw_error + 0.75f * dyaw_filt;
             //si deve anche cambiare v_ref in Vr e Vl
         }
 
-        float yaw_error = e_sl / SENSOR_HEIGHT;
-        float dyaw_error = de_sl/ SENSOR_HEIGHT;
-        float c_psi = 9.5f;
-        float c_psi_d = 1.5f; //tunare
-        float yaw_rate_ref = (c_psi * yaw_error) + (c_psi_d * dyaw_error);
+      
+        float c_psi = 8.5f;
+        float c_psi_d = 0.25f; //tunare
+        float yaw_rate_ref = (c_psi * yaw_error) + (c_psi_d * dyaw_filt);
 
         float Vr = v_ref_lim + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
         float Vl = v_ref_lim - (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
@@ -448,7 +453,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 			data.u2 = PI2_voltage;
 			//data.i1 = I1;
 			//data.i2 = I2;
-            data.dyaw_error = dyaw_error;
+            data.dyaw_error = dyaw_filt;
             data.yaw_error = yaw_error;
             data.ref_velocity_wr = ref_velocity_wr;
             data.ref_velocity_wl = ref_velocity_wl;
