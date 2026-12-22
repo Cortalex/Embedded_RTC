@@ -55,7 +55,7 @@
 #define NUM_SENSORS    8
 #define V_max 		   0.45f // Reference velocity
 #define V_min          0.15f //Velocità lineare minima, leggermente superiore allo 0, con errore massimo, 0.028m, la decelazione è di 0,126, con V_max=0.15 si ha v di 0.024, minore della minima
-#define K_v            7.5f //Guadagno di decelerazione: da aumentare se il bot arriva troppo veloce alle curve
+#define K_v            9.0f //Guadagno di decelerazione: da aumentare se il bot arriva troppo veloce alle curve
 #define DEADBAND       0.005f //Tolleranza errore in rettilineo (3mm) [Aumentare se c'è troppa oscillazione di velocità in curva, diminure se il robot esce dalla curva]
 #define ALPHA          0.15f
 #define MAX_DECEL_STEP 0.012f
@@ -432,7 +432,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             }
         }
 
-        float c_psi = 8.5f;
+        float c_psi = 9.5f;
         float c_psi_d = 0.20f;
         float yaw_rate_ref = (c_psi * yaw_error) + (c_psi_d * dyaw_filt);
 
