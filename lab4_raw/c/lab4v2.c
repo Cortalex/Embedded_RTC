@@ -41,21 +41,23 @@
 //#define	HAL_TIMEOUT		1
 #define TS	0.01
 
-#define VBATT	7.4f
+#define VBATT	  7.4f
 #define V2DUTY	((float)(TIM8_ARR_VALUE+1)/VBATT)
 #define DUTY2V	((float)VBATT/(TIM8_ARR_VALUE+1))
 
 #define RPM2RADS	2*M_PI/60
-#define VSAT 	    3.7f
+#define VSAT 	    6.0f
 
 #define WHEEL_DISTANCE 0.165f
 #define WHEEL_RADIUS   0.034f
 #define SENSOR_HEIGHT  0.085f
 #define SENSOR_PITCH   0.008f
 #define NUM_SENSORS    8
-#define V_max          0.15f //Velocità lineare massima circa 4.5 rad/s
-#define V_min          0.03f //Velocità lineare minima, leggermente superiore allo 0, con errore massimo, 0.028m, la decelazione è di 0,126, con V_max=0.15 si ha v di 0.024, minore della minima
-#define K_v            4.5f //Guadagno di decelerazione: da aumentare se il bot arriva troppo veloce alle curve
+#define V_max 		   0.45f // Reference velocity
+#define V_min          0.15f //Velocità lineare minima, leggermente superiore allo 0, con errore massimo, 0.028m, la decelazione è di 0,126, con V_max=0.15 si ha v di 0.024, minore della minima
+#define K_v            7.5f //Guadagno di decelerazione: da aumentare se il bot arriva troppo veloce alle curve
+#define DEADBAND       0.005f //Tolleranza errore in rettilineo (3mm) [Aumentare se c'è troppa oscillazione di velocità in curva, diminure se il robot esce dalla curva]
+#define ALPHA          0.15f
 
 /* USER CODE END PD */
 
@@ -121,8 +123,10 @@ static void MX_TIM6_Init(void);
 struct datalog {
 	float w1, w2;
 	float u1, u2;
-	float i1, i2;
-	uint8_t line;
+	//float i1, i2;
+	float e_sl;
+	float yaw_error;
+	float ref_velocity_wr, ref_velocity_wl;
 } data;
 
 // Integral Gain init
@@ -186,20 +190,11 @@ float speedMotor2(){
 	return (((float)TIM4_DiffCount) * 2 * M_PI) / (3840 * TS);
 }
 
-/*
-void clip_voltage(float* voltage){
-	if(*voltage > 6){
-		*voltage = 6;
-	}else if(*voltage < -6 ){
-		*voltage = -6;
-	}
-}
-*/
+
 
 float motorControl1(float* voltage, int8_t mode){
 	int32_t duty;
 
-	//clip_voltage(&voltage);
 
 	if(*voltage >= VSAT){
 		*voltage = VSAT;
@@ -340,8 +335,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 	float PI2_voltage = 0.0f;
 
   // velocity reference for right and left wheels
-	float ref_velocity_wr = base_vel;
-	float ref_velocity_wl = base_vel;
+	float ref_velocity_wr = 0.0f;
+	float ref_velocity_wl = 0.0f;
 
   //mode = 0: forwardBrake, mode = 1: forwardCoast
 	int8_t mode = 0;
@@ -352,6 +347,19 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 	/* Speed ctrl routine */
 	if (htim->Instance == TIM6)
 	{
+
+		HAL_StatusTypeDef status;
+
+		status = HAL_I2C_Mem_Read(
+					  &hi2c1,
+					  SX1509_I2C_ADDR1<<1,
+					  REG_DATA_B,
+					  1,
+					  &lineSensor,
+					  1,
+					  I2C_TIMEOUT
+			  );
+
         data.w1 = speedMotor1();
         data.w2 = speedMotor2();
 
@@ -366,42 +374,57 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             }
         }
 
+        static float v_ref_filt = 0.0f;
+
         float e_sl = 0.0f;
         if (den == 0.0f) {
            v_ref = 0.0f;
-           e_sl=0.0f; 
+           e_sl=0.0f;
+           v_ref_filt = 0.0f;
         }
+        /*
+        Si può applicare un low-pass filter all'errore in modo tale da diminuire le oscillazioni di velocità in curva
+        e_sl_filt = ALPHA * e_sl + (1-ALPHA)* e_sl_filt
+        perciò bisogna dichiarare e_sl_filt static
+        */
         else{
             e_sl = num / den;
-            //Velocità adattiva: in prossimità di una curva, dove l'errore inizia a salire la velocità diminuisce, in rettilineo dove l'errore è circa 0 la velocità è massima
-            v_ref = V_max - K_v * fabs(e_sl);
-            if (v_ref< V_min) v_ref = V_min; 
+            if(fabsf(e_sl) < DEADBAND)
+              v_ref = V_max;
+            else{
+              v_ref = V_max - K_v * fabsf(e_sl);
+              if (v_ref < V_min) v_ref = V_min;
+            }
+            v_ref_filt = ALPHA * v_ref + (1-ALPHA) * v_ref_filt;
         }
 
         float yaw_error = e_sl / SENSOR_HEIGHT;
-        float c_psi = 6.0f; //needs to be tuned
+        float c_psi = 9.5f; //needs to be tuned
         float yaw_rate_ref = c_psi * yaw_error;
 
-        float Vr = v_ref + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
-        float Vl = v_ref - (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
+        float Vr = v_ref_filt + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
+        float Vl = v_ref_filt - (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
 
         ref_velocity_wr = Vr/WHEEL_RADIUS;
-        ref_velocity_wl = Vl/WHEEL_RADIUS; 
+        ref_velocity_wl = Vl/WHEEL_RADIUS;
 
 
 		if (!logger.tx_enable) {
 			data.u1 = 0.0f;
 			data.u2 = 0.0f;
-            data.i1 = I1;
-            data.i2 = I2;
+            //data.i1 = I1;
+            //data.i2 = I2;
 		} else {
 			PI1_voltage = PIMotor1(ref_velocity_wr - data.w1, anti_windup);
 			PI2_voltage = PIMotor2(ref_velocity_wl - data.w2, anti_windup);
 			data.u1 = PI1_voltage;
 			data.u2 = PI2_voltage;
-			data.i1 = I1;
-			data.i2 = I2;
-            data.line = lineSensor;
+			//data.i1 = I1;
+			//data.i2 = I2;
+            data.e_sl = e_sl;
+            data.yaw_error = yaw_error;
+            data.ref_velocity_wr = ref_velocity_wr;
+            data.ref_velocity_wl = ref_velocity_wl;
 		}
 
 		float clamped_voltage1 = motorControl1(&data.u1, mode);
@@ -479,7 +502,7 @@ int main(void)
 
   Init_SX1509();
 
-  
+
   /* Start encoders timers */
   HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);
   HAL_TIM_Encoder_Start(&htim4, TIM_CHANNEL_ALL);
@@ -509,21 +532,11 @@ int main(void)
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
 
-  HAL_StatusTypeDef status;
+
   while (1)
   {
-     /* USER CODE END WHILE */
-	  status = HAL_I2C_Mem_Read(
-			  &hi2c1,
-			  SX1509_I2C_ADDR1<<1,
-			  REG_DATA_B,
-			  1,
-			  &lineSensor,
-			  1,
-			  I2C_TIMEOUT
-	  );
+    /* USER CODE END WHILE */
 
- 	  //HAL_Delay(100);
     /* USER CODE BEGIN 3 */
 	  ertc_dlog_update(&logger);
 
@@ -1485,12 +1498,10 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : GPIO_EXTI2_PROXY_TOF_SENS_IRQ_Pin GPIO_EXTI3_IMU_IRQ_Pin GPIO_EXTI4_KPAD_IRQ_Pin GPIO_EXTI8_USER_BUT1_IRQ_Pin
-                           GPIO_EXTI9_USER_BUT2_IRQ_Pin GPIO_EXTI10_BUMP1_IRQ_Pin GPIO_EXTI11_BUMP2_IRQ_Pin GPIO_EXTI12_BUMP3_IRQ_Pin
-                           GPIO_EXTI13_BUMP4_IRQ_Pin */
-  GPIO_InitStruct.Pin = GPIO_EXTI2_PROXY_TOF_SENS_IRQ_Pin|GPIO_EXTI3_IMU_IRQ_Pin|GPIO_EXTI4_KPAD_IRQ_Pin|GPIO_EXTI8_USER_BUT1_IRQ_Pin
-                          |GPIO_EXTI9_USER_BUT2_IRQ_Pin|GPIO_EXTI10_BUMP1_IRQ_Pin|GPIO_EXTI11_BUMP2_IRQ_Pin|GPIO_EXTI12_BUMP3_IRQ_Pin
-                          |GPIO_EXTI13_BUMP4_IRQ_Pin;
+  /*Configure GPIO pins : GPIO_EXTI3_IMU_IRQ_Pin GPIO_EXTI4_KPAD_IRQ_Pin GPIO_EXTI8_USER_BUT1_IRQ_Pin GPIO_EXTI9_USER_BUT2_IRQ_Pin
+                           GPIO_EXTI10_BUMP1_IRQ_Pin GPIO_EXTI11_BUMP2_IRQ_Pin GPIO_EXTI12_BUMP3_IRQ_Pin GPIO_EXTI13_BUMP4_IRQ_Pin */
+  GPIO_InitStruct.Pin = GPIO_EXTI3_IMU_IRQ_Pin|GPIO_EXTI4_KPAD_IRQ_Pin|GPIO_EXTI8_USER_BUT1_IRQ_Pin|GPIO_EXTI9_USER_BUT2_IRQ_Pin
+                          |GPIO_EXTI10_BUMP1_IRQ_Pin|GPIO_EXTI11_BUMP2_IRQ_Pin|GPIO_EXTI12_BUMP3_IRQ_Pin|GPIO_EXTI13_BUMP4_IRQ_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
