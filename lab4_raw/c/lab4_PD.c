@@ -58,7 +58,8 @@
 #define K_v            7.5f //Guadagno di decelerazione: da aumentare se il bot arriva troppo veloce alle curve
 #define DEADBAND       0.005f //Tolleranza errore in rettilineo (3mm) [Aumentare se c'è troppa oscillazione di velocità in curva, diminure se il robot esce dalla curva]
 #define ALPHA          0.15f
-#define MAX_DECEL_STEP 0.025f
+#define MAX_DECEL_STEP 0.012f
+#define MAX_ACCEL_STEP 0.015f
 
 /* USER CODE END PD */
 
@@ -408,17 +409,14 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 v_ref = V_min;
             }
 
-            //v_ref_lim = V_max;
-
-
-            if(v_ref >= v_ref_lim){
-              v_ref_lim = v_ref;
+            if(v_ref > v_ref_lim + MAX_ACCEL_STEP){
+              v_ref_lim = v_ref_lim + MAX_ACCEL_STEP;
             }
-            else{ //si pone un limite alla decelazione in modo tale da non inchiodare
+            else if(v_ref < v_ref_lim - MAX_DECEL_STEP){
               v_ref_lim = v_ref_lim - MAX_DECEL_STEP;
-              if(v_ref_lim < v_ref){
-                v_ref_lim = v_ref;
-              }
+            }
+            else{
+              v_ref_lim = v_ref;
             }
 
             yaw_error = e_sl / SENSOR_HEIGHT;
@@ -426,12 +424,16 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             e_sl_prev = e_sl;
             dyaw_error = de_sl / SENSOR_HEIGHT;
             dyaw_filt = 0.25f * dyaw_error + 0.75f * dyaw_filt;
-            //si deve anche cambiare v_ref in Vr e Vl
+            if(dyaw_filt > 3.0f){
+              dyaw_filt = 3.0f;
+            }
+            else if(dyaw_filt < -3.0f){
+              dyaw_filt = -3.0f;
+            }
         }
 
-      
         float c_psi = 8.5f;
-        float c_psi_d = 0.25f; //tunare
+        float c_psi_d = 0.20f;
         float yaw_rate_ref = (c_psi * yaw_error) + (c_psi_d * dyaw_filt);
 
         float Vr = v_ref_lim + (yaw_rate_ref * WHEEL_DISTANCE)/2.0f;
@@ -442,17 +444,18 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
 
 		if (!logger.tx_enable) {
+			I1 = 0.0f;
+			I2 = 0.0f;
+			e_sl_prev = 0.0f;
+			v_ref_lim = 0.0f;
+			dyaw_filt = 0.0f;
 			data.u1 = 0.0f;
 			data.u2 = 0.0f;
-            //data.i1 = I1;
-            //data.i2 = I2;
 		} else {
 			PI1_voltage = PIMotor1(ref_velocity_wr - data.w1, anti_windup);
 			PI2_voltage = PIMotor2(ref_velocity_wl - data.w2, anti_windup);
 			data.u1 = PI1_voltage;
 			data.u2 = PI2_voltage;
-			//data.i1 = I1;
-			//data.i2 = I2;
             data.dyaw_error = dyaw_filt;
             data.yaw_error = yaw_error;
             data.ref_velocity_wr = ref_velocity_wr;
